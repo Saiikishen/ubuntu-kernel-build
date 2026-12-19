@@ -1,0 +1,10 @@
+/downloads/
+/src/
+/obj/
+/extract.*/
+/libelf/
+/.build.lock
+/bzImage
+/kernel.config
+/kernel.release
+/SHA256SUMS
