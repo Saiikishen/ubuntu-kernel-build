@@ -76,6 +76,11 @@ symbols=(
     IKCONFIG IKCONFIG_PROC MAGIC_SYSRQ
 )
 args=(--disable HZ_PERIODIC)
+case ${PORT_IO:-0} in
+    0) ;;
+    1) symbols+=(X86_IOPL_IOPERM) ;;
+    *) die "PORT_IO must be 0 or 1." ;;
+esac
 for symbol in "${symbols[@]}"; do args+=(--enable "$symbol"); done
 "${config[@]}" "${args[@]}" --set-val NR_CPUS 8 --enable KERNEL_GZIP \
     --set-str LOCALVERSION "-timerlab" --disable LOCALVERSION_AUTO
@@ -90,6 +95,9 @@ for symbol in 64BIT SERIAL_8250_CONSOLE BLK_DEV_INITRD RD_GZIP BINFMT_ELF BINFMT
     }
 done
 grep -Fxq 'CONFIG_HZ=250' "$out/.config" || die "Unexpected tick rate."
+if [[ ${PORT_IO:-0} == 1 ]]; then
+    grep -Fxq 'CONFIG_X86_IOPL_IOPERM=y' "$out/.config" || die "Guest port I/O support missing."
+fi
 grep -Fxq '# CONFIG_PM is not set' "$out/.config" || die "Unexpected power management configuration."
 "${build[@]}" -j"$jobs" bzImage
 install -m 0644 "$out/arch/x86/boot/bzImage" "$work/bzImage"

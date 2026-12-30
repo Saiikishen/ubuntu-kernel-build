@@ -8,6 +8,8 @@ The [recorded build](results/) produced a **3,212,288-byte image**. A static C p
 BOOT_OK Linux 6.8.12-timerlab x86_64 pid=1 cpus=2
 ```
 
+The [timer experiments](#timer-experiments) add four guest images for testing the same workload under controlled changes. In the most direct check, a 60 ms change to POSIX timer expiry produced a **60.002 ms median increase** in the time measured by [TimerLab](https://github.com/Saiikishen/ubuntu-kernel-timers/tree/main/results/clock-review).
+
 ## Build
 
 Use Ubuntu amd64 with a Linux filesystem for the output. The reference host used Ubuntu 24.04 under WSL2. Install any missing prerequisites once.
@@ -46,6 +48,7 @@ diff -u results/kernel.config "$out/kernel.config"
 | Variable | Purpose |
 | --- | --- |
 | `JOBS` | Parallel build jobs, default 4 |
+| `PORT_IO` | Set to 1 to enable and verify `CONFIG_X86_IOPL_IOPERM` for privileged guest port markers. Default 0 keeps the historical minimal configuration. |
 | `BUILD_DIR` | Dedicated output directory without whitespace. Pass its `bzImage` path to the smoke test explicitly. |
 | `SOURCE_DEB` | Local copy of the pinned Ubuntu source package if the configured APT repositories no longer carry it |
 | `LIBELF_DEB` | Optional trusted amd64 `libelf-dev` package to extract locally on a host with the matching `libelf.so.1` runtime |
@@ -58,6 +61,21 @@ out="$HOME/qemu-kernel-rebuild"
 SOURCE_DEB="/path/to/linux-source-6.8.0_6.8.0-155.155_all.deb" BUILD_DIR="$out" bash build.sh
 bash smoke-test.sh "$out/bzImage"
 ```
+
+## Timer experiments
+
+The original minimal kernel uses a serial port for one-shot markers. The sleep probe also needs `CONFIG_X86_IOPL_IOPERM=y`. Build a guest with this option in a separate directory using `PORT_IO=1 BUILD_DIR="$HOME/guest-io" bash build.sh`. The rebuilt image matched the recorded control byte for byte.
+
+To build all four images, follow the [experiment recipe](experiments/README.md) and run `JOBS=6 bash experiments/build-controls.sh`. The normal build never applies the experimental patch. All four report `6.8.12-timerlab`, so use [the image digests](results/clock-controls/SHA256SUMS) to identify them.
+
+| Image | Change from the port-enabled control | Observed result on WSL2 |
+| --- | --- | --- |
+| `control` | [Minimal configuration with guest port access](results/clock-controls/kernel.config) | The packaged Ubuntu guest and this kernel each passed 60 of 60 sleep groups. |
+| `delay` | [Add 60 ms to one-shot expiry](experiments/oneshot-delay.patch) for the named test task, with the control config unchanged | The control missed 0 of 36 deadlines and this image missed 36 of 36. TimerLab flagged a regression in 7 of 12 clock and mode combinations. |
+| `full` | [Enable full tickless capability](results/clock-controls/full.config) without a `nohz_full=` CPU list | Both guests met all 36 deadlines. The median paired change was +0.079 ms. TimerLab detected no regression. |
+| `pm` | [Enable PM and BLK_PM](results/clock-controls/pm.config) | Both guests met all 36 deadlines. The median paired change was −0.229 ms. One case lacked enough usable rounds, so the comparison was inconclusive. |
+
+The patch changes the requested expiration for a disposable guest test. It does not reproduce late interrupt delivery. The configuration comparisons ran after the host clock rate had settled. They leave open why the original minimal kernel missed more deadlines during a WSL clock slowdown. [TimerLab's 26-boot study](https://github.com/Saiikishen/ubuntu-kernel-timers/tree/main/results/clock-review) contains the paired measurements, clock samples, CPU masks and replay commands.
 
 ## What the boot check covers
 
